@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>Talking with Margaret</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 720px;
+            margin: 40px auto;
+            padding: 0 16px;
+            color: #222;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-top: 0;
+        }
+
+        button {
+            font-size: 16px;
+            padding: 10px 18px;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+            margin-right: 8px;
+        }
+
+        #talk {
+            background: #2e7d32;
+            color: white;
+        }
+
+        #end {
+            background: #e0e0e0;
+        }
+
+        #send {
+            background: #1565c0;
+            color: white;
+            margin-right: 0;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        #typeForm {
+            display: flex;
+            gap: 8px;
+            margin: 12px 0;
+        }
+
+        #typeBox {
+            flex: 1;
+            font-size: 16px;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+        }
+
+        #status {
+            color: #555;
+            font-style: italic;
+            min-height: 1.2em;
+        }
+
+        #trust {
+            font-weight: bold;
+        }
+
+        #log p {
+            padding: 10px 14px;
+            border-radius: 10px;
+            margin: 8px 0;
+        }
+
+        .you {
+            background: #e3f2fd;
+        }
+
+        .margaret {
+            background: #fff3e0;
+        }
+
+        .trainer {
+            background: #ffebee;
+            color: #b71c1c;
+            font-weight: bold;
+        }
+
+        #feedback {
+            margin-top: 20px;
+            padding: 14px;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+        }
+
+        #feedback:empty {
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Talking with Margaret</h1>
+    <p class="subtitle">Practice scenario: Margaret, a fictional resident, doesn't want a shower. Speak kindly and ask
+        her permission.</p>
+
+    <button id="talk">Talk</button>
+    <button id="end">End session</button>
+
+    <form id="typeForm">
+        <input id="typeBox" placeholder="Or type your message..." autocomplete="off">
+        <button type="submit" id="send">Send</button>
+    </form>
+
+    <p id="status"></p>
+    <p id="trust">Margaret's trust: 3/10</p>
+    <div id="log"></div>
+    <div id="feedback"></div>
+
+    <script>
+        const chatHistory = [];
+        let trust = 3;
+        let gotResult = false;
+
+        const log = document.getElementById("log");
+        const talkBtn = document.getElementById("talk");
+        const endBtn = document.getElementById("end");
+        const sendBtn = document.getElementById("send");
+        const typeForm = document.getElementById("typeForm");
+        const typeBox = document.getElementById("typeBox");
+        const statusEl = document.getElementById("status");
+        const trustEl = document.getElementById("trust");
+        const feedbackEl = document.getElementById("feedback");
+
+        const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const rec = new Recognition();
+        rec.lang = "en-IN";
+        rec.interimResults = false;
+        rec.continuous = false;
+
+        function setBusy(busy) {
+            talkBtn.disabled = busy;
+            sendBtn.disabled = busy;
+        }
+
+        talkBtn.onclick = () => {
+            gotResult = false;
+            setBusy(true);
+            statusEl.textContent = "Listening...";
+            rec.start();
+        };
+
+        rec.onend = () => {
+            if (!gotResult) {
+                setBusy(false);
+                statusEl.textContent = "Didn't catch that, try again or type below.";
+            }
+        };
+
+        rec.onresult = (event) => {
+            const result = event.results[event.results.length - 1];
+            if (!result.isFinal) return;
+            gotResult = true;
+            sendMessage(tidy(result[0].transcript));
+        };
+
+        typeForm.onsubmit = (e) => {
+            e.preventDefault();
+            const text = typeBox.value.trim();
+            if (!text || sendBtn.disabled) return;
+            typeBox.value = "";
+            sendMessage(tidy(text));
+        };
+
+        async function sendMessage(said) {
+            setBusy(true);
+            statusEl.textContent = "Margaret is thinking...";
+            addLine("You", said);
+            chatHistory.push({ role: "user", text: said });
+
+            const res = await fetch("/chat", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ history: chatHistory, trust: trust })
+            });
+            if (!res.ok) {
+                addLine("Error", await res.text());
+                setBusy(false);
+                return;
+            }
+            const data = await res.json();
+
+            if (data.distress) {
+                chatHistory.pop();
+                addLine("Trainer note", data.reply);
+                speak(data.reply, false);
+                return;
+            }
+
+            trust = data.trust;
+            trustEl.textContent = "Margaret's trust: " + trust + "/10 (last approach: " + data.tone + ")";
+            chatHistory.push({ role: "model", text: data.reply });
+            addLine("Margaret", data.reply);
+            speak(data.reply, true);
+        }
+
+        endBtn.onclick = async () => {
+            if (chatHistory.length === 0) {
+                statusEl.textContent = "Talk to Margaret first.";
+                return;
+            }
+            setBusy(true);
+            endBtn.disabled = true;
+            statusEl.textContent = "Preparing your feedback...";
+
+            const res = await fetch("/feedback", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ history: chatHistory })
+            });
+            const fb = await res.json();
+            if (!res.ok) {
+                statusEl.textContent = fb.error;
+                setBusy(false);
+                endBtn.disabled = false;
+                return;
+            }
+
+            statusEl.textContent = "Session ended. Refresh the page to start again.";
+            const h = document.createElement("h2");
+            h.textContent = "Feedback";
+            feedbackEl.appendChild(h);
+            addFeedback("Communication", fb.communication_score, fb.communication);
+            addFeedback("Consent", fb.consent_score, fb.consent);
+            addFeedback("Dignity", fb.dignity_score, fb.dignity);
+            const tip = document.createElement("p");
+            tip.textContent = "Top tip: " + fb.top_tip;
+            feedbackEl.appendChild(tip);
+        };
+
+        function speak(text, asMargaret) {
+            const voice = new SpeechSynthesisUtterance(text);
+            voice.rate = asMargaret ? 0.85 : 1.0;
+            voice.pitch = asMargaret ? 1.1 : 1.0;
+            voice.onend = () => {
+                setBusy(false);
+                statusEl.textContent = "";
+            };
+            statusEl.textContent = asMargaret ? "Margaret is speaking..." : "Trainer note...";
+            speechSynthesis.speak(voice);
+        }
+
+        function tidy(text) {
+            text = text.replace(/<\/?s>/gi, "");
+            text = text.trim();
+            text = text.charAt(0).toUpperCase() + text.slice(1);
+            if (!/[.?!]$/.test(text)) text += ".";
+            return text;
+        }
+
+        function addLine(who, text) {
+            const p = document.createElement("p");
+            p.textContent = who + ": " + text;
+            if (who === "You") p.className = "you";
+            else if (who === "Margaret") p.className = "margaret";
+            else p.className = "trainer";
+            log.appendChild(p);
+        }
+
+        function addFeedback(area, score, text) {
+            const p = document.createElement("p");
+            p.textContent = area + " (" + score + "/5): " + text;
+            feedbackEl.appendChild(p);
+        }
+    </script>
+</body>
+
+</html>
