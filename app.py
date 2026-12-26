@@ -34,8 +34,8 @@ Also judge the student's LATEST message and fill these fields:
   "inappropriate" (disrespectful or crossing personal boundaries).
 - trust_change: +1 if patient; +2 only if the student addresses one of your specific worries AND asks your permission;
   0 if neutral, -1 if rushed, -2 if forceful or inappropriate.
-- student_distressed: true ONLY if the student seems genuinely upset or overwhelmed as a real person
-  (for example "I can't cope", "I'm really stressed"), not just finding Margaret difficult."""
+- student_distressed: true ONLY if the student's latest message clearly says THEY are upset, overwhelmed,
+  panicking or unsafe. Short replies like "okay" or "yes", or unclear words, are never distress."""
 
 DISTRESS_MSG = ("Pausing the simulation. It sounds like things feel really hard right now, and that's okay. "
                 "Please take a short break and speak to your trainer or supervisor. "
